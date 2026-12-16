@@ -1,0 +1,53 @@
+name: Build and Release (Windows AMD)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        run: npm install --global pnpm@11.21.0
+
+      - name: Build release package
+        run: .\scripts\build-release.ps1
+
+      - name: Collect release artifacts
+        id: artifacts
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          Get-ChildItem -Path . -Include *.zip,*.exe,*.msi -Recurse -File |
+            Where-Object { $_.FullName -notmatch '\\target\\' -and $_.FullName -notmatch '\\node_modules\\' } |
+            ForEach-Object { Copy-Item $_.FullName -Destination release-out\ -Force }
+          if (-not (Get-ChildItem release-out)) {
+            Get-ChildItem -Path target\release -Include *.exe,*.dll -File -ErrorAction SilentlyContinue |
+              ForEach-Object { Copy-Item $_.FullName -Destination release-out\ -Force }
+          }
+          Get-ChildItem release-out
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: VODKA AMD ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-out/*
